@@ -273,8 +273,8 @@
                 <div class="bg-slate-950 border border-emerald-500/30 rounded-xl p-3 flex flex-col gap-2">
                     <div>
                         <div class="text-sm font-bold text-white" x-text="group.customer_name"></div>
-                        <div class="text-[11px] text-slate-400" x-text="group.bookings.length + ' slot' + (group.bookings.length > 1 ? 's' : '') + ' — ' + group.court_name"></div>
-                        <div class="text-[11px] text-slate-500" x-text="formatDate(group.booking_date)"></div>
+                        <div class="text-[11px] text-slate-400" x-text="group.bookings.length + ' slot' + (group.bookings.length > 1 ? 's' : '') + ' — ' + courtsLabel(group)"></div>
+                        <div class="text-[11px] text-slate-500" x-text="datesLabel(group)"></div>
                         <div class="text-[11px] text-emerald-400 font-bold mt-0.5" x-text="'₱' + group.total.toFixed(2)"></div>
                     </div>
                     <div class="flex gap-2">
@@ -297,6 +297,7 @@
     .hc-history thead th{position:sticky;top:0;z-index:5;background:#020617;box-shadow:0 1px 0 #1e293b}
     .hc-history input[type=checkbox]{accent-color:#a3e635}
     .hc-history tbody td:nth-child(2){white-space:nowrap}
+    html{color-scheme:dark}
     .hc-snap .flex.gap-2 > button{flex:1 1 0}
     .hc-snap .flex.gap-2 > button:last-child{flex:2 1 0}
     .hc-history input[type=checkbox]{accent-color:#a3e635}
@@ -986,7 +987,7 @@
                     <h3 class="text-xs font-bold uppercase text-slate-500 mb-2">Payment Details</h3>
                     <div class="flex justify-between text-sm mb-1"><span class="text-slate-400">Method</span> <span class="font-bold text-white" x-text="selectedBooking?.payment_method || 'Cash / Walk-in'"></span></div>
                     <div class="flex justify-between text-sm mb-1"><span class="text-slate-400">Payment Ref</span> <span class="font-bold tracking-wider tabular-nums text-lime-300 select-all" x-text="selectedBooking?.payment_reference || '—'"></span></div>
-                    <div class="flex justify-between text-sm mb-2"><span class="text-slate-400">Total Due</span> <span class="font-black text-lime-400" x-text="'₱' + (parseFloat(selectedBooking?.total_price || 0) + parseFloat(selectedBooking?.booking_fee || 0)).toFixed(2)"></span></div>
+                    <div class="flex justify-between text-sm mb-2"><span class="text-slate-400" x-text="getInvoiceGroup(selectedBooking).length > 1 ? 'This slot' : 'Total Due'"></span> <span class="font-black text-lime-400" x-text="'₱' + (parseFloat(selectedBooking?.total_price || 0) + parseFloat(selectedBooking?.booking_fee || 0)).toFixed(2)"></span></div>
 
                     <template x-if="selectedBooking?.payment_status === 'Verified'"><span class="inline-block px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">VERIFIED</span></template>
                     <template x-if="selectedBooking?.payment_status === 'Rejected'">
@@ -996,6 +997,27 @@
                         </div>
                     </template>
                 </div>
+
+                <template x-if="getInvoiceGroup(selectedBooking).length > 1">
+                    <div class="mt-4">
+                        <h3 class="text-xs font-bold uppercase text-slate-500 mb-2" x-text="'All slots in this booking (' + getInvoiceGroup(selectedBooking).length + ')'"></h3>
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl divide-y divide-slate-800 max-h-64 overflow-y-auto dark-scroll">
+                            <template x-for="s in sortedSlots(selectedBooking)" :key="s.id">
+                                <div class="px-4 py-2.5 flex items-center justify-between gap-3" :class="s.id === selectedBooking.id ? 'bg-lime-400/5' : ''">
+                                    <div>
+                                        <div class="text-xs font-bold text-lime-400" x-text="s.booking_reference"></div>
+                                        <div class="text-[11px] text-slate-300" x-text="(s.court?.name || 'N/A') + ' • ' + formatDate(s.booking_date) + ' • ' + formatBookingTime(s)"></div>
+                                    </div>
+                                    <div class="text-xs font-bold text-white" x-text="'₱' + parseFloat(s.total_price || 0).toFixed(2)"></div>
+                                </div>
+                            </template>
+                        </div>
+                        <div class="flex justify-between text-sm mt-3 px-1">
+                            <span class="text-slate-400">Booking total (incl. fee)</span>
+                            <span class="font-black text-lime-400" x-text="'₱' + bookingGroupTotal(selectedBooking).toFixed(2)"></span>
+                        </div>
+                    </div>
+                </template>
 
                 <div class="mt-8 pt-6 border-t border-slate-800 flex flex-wrap gap-3" x-show="!showRejectModal" data-html2canvas-ignore>
                     <button type="button" @click="downloadInvoice(getInvoiceGroup(selectedBooking))" class="px-4 py-2 bg-slate-800 text-white text-sm font-bold rounded-xl hover:bg-slate-700 transition">📄 Download PDF</button>
@@ -1233,7 +1255,213 @@ function buildInvoiceHtml(bookings) { const esc = s => String(s ?? '').replace(/
     </div>`;
 }
 
+// true = one line per court for back-to-back hours; false = one line per hour
+const INVOICE_MERGE_SLOTS = true;
+
+function buildInvoiceContext(bookings) {
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const first = bookings[0];
+    const allVerified = bookings.every(b => b.payment_status === 'Verified');
+    const anyRejected = bookings.some(b => b.payment_status === 'Rejected');
+    const hoursTotal = bookings.reduce((sum, b) => sum + parseFloat(b.total_price || b.total_amount || 0), 0);
+    const feeTotal   = bookings.reduce((sum, b) => sum + parseFloat(b.booking_fee || 0), 0);
+    return {
+        esc,
+        customerName: first.customer_name || first.customer?.full_name || 'Walk-In Customer',
+        contact: first.customer?.contact_number || first.contact_number || 'No contact provided',
+        baseRef: first.booking_reference.replace(/-\d+$/, ''),
+        dateIssued: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'Asia/Manila' }),
+        statusLabel: allVerified ? 'PAID' : anyRejected ? 'PARTIALLY REJECTED' : 'PENDING',
+        statusColor: allVerified ? '#16a34a' : anyRejected ? '#dc2626' : '#d97706',
+        totalHours: bookings.length,
+        hoursTotal,
+        feeTotal,
+        grandTotal: hoursTotal + feeTotal,
+        paymentMethod: first.payment_method || 'N/A',
+    };
+}
+
+function buildInvoiceLines(bookings) {
+    const money   = b => parseFloat(b.total_price || b.total_amount || 0);
+    const hourKey = b => { const h = parseInt((b.start_time || '00').substring(0, 2), 10); return h < 4 ? h + 24 : h; };
+    const courtNo = b => parseInt((b.court?.name || '').replace(/\D/g, ''), 10) || 0;
+    const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : 'N/A';
+
+    const sorted = [...bookings].sort((a, b) =>
+        String(a.booking_date).localeCompare(String(b.booking_date)) ||
+        courtNo(a) - courtNo(b) ||
+        hourKey(a) - hourKey(b));
+
+    const lines = [];
+    let prev = null;
+    sorted.forEach(b => {
+        const canMerge = INVOICE_MERGE_SLOTS && prev
+            && prev.courtId === b.court_id
+            && prev.dateRaw === b.booking_date
+            && hourKey(b) === prev.lastKey + 1;
+        if (canMerge) {
+            prev.end = b.end_time;
+            prev.hours += 1;
+            prev.amount += money(b);
+            prev.lastKey = hourKey(b);
+        } else {
+            prev = {
+                courtId: b.court_id,
+                court: b.court?.name || 'N/A',
+                dateRaw: b.booking_date,
+                date: fmtDate(b.booking_date),
+                start: b.start_time,
+                end: b.end_time,
+                hours: 1,
+                amount: money(b),
+                players: b.number_of_players || 2,
+                lastKey: hourKey(b),
+            };
+            lines.push(prev);
+        }
+    });
+    return lines;
+}
+
+function paginateInvoiceLines(lines) {
+    const FIRST = 15, FIRST_WITH_TOTALS = 8, NEXT = 20, NEXT_WITH_TOTALS = 12;
+    if (lines.length <= FIRST_WITH_TOTALS) return [lines];
+    const pages = [];
+    const rest = lines.slice();
+    pages.push(rest.splice(0, FIRST));
+    let totalsPlaced = false;
+    while (rest.length) {
+        if (rest.length <= NEXT_WITH_TOTALS) { pages.push(rest.splice(0)); totalsPlaced = true; break; }
+        pages.push(rest.splice(0, NEXT));
+    }
+    if (!totalsPlaced) pages.push([]); // totals get their own page
+    return pages;
+}
+
+function buildInvoicePageHtml(ctx, lines, pageNo, pageCount, isLast) {
+    const e = ctx.esc;
+    const cell = 'padding:10px 12px;font-size:13px;border-bottom:1px solid #f0f0f0;';
+    const th = 'padding:10px 12px;font-size:11px;text-transform:uppercase;color:#666;border-bottom:2px solid #e4e4e7;';
+    const time = t => formatInvoiceTime((t || '').substring(0, 5));
+
+    const rows = lines.map(l => `
+        <tr>
+            <td style="${cell}">${e(l.court)} Rental${l.hours > 1 ? ' · ' + l.hours + ' hrs' : ''} (${l.players} players)</td>
+            <td style="${cell}">${l.date}</td>
+            <td style="${cell}">${time(l.start)} - ${time(l.end)}</td>
+            <td style="${cell}text-align:right;">₱${l.amount.toFixed(2)}</td>
+        </tr>`).join('');
+
+    const header = pageNo === 1 ? `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #65a30d;padding-bottom:20px;margin-bottom:32px;">
+            <div style="display:flex;align-items:center;gap:14px;">
+                <img src="{{ asset('images/logo.png') }}" alt="HomeCourt PickleHouse" style="height:56px;width:auto;" crossorigin="anonymous">
+                <div>
+                    <div style="font-size:22px;font-weight:800;">HomeCourt <span style="color:#65a30d;">PickleHouse</span></div>
+                    <div style="font-size:11px;color:#666;margin-top:2px;">Premium Pickleball Court Rentals</div>
+                    <div style="font-size:11px;color:#666;margin-top:2px;">📍 Purok 1, Salvacion Panabo City, Davao Del Norte, Philippines</div>
+                </div>
+            </div>
+            <div style="text-align:right;">
+                <div style="font-size:28px;font-weight:800;letter-spacing:2px;">INVOICE</div>
+                <div style="font-size:12px;color:#666;margin-top:4px;">#${e(ctx.baseRef)}</div>
+            </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:32px;">
+            <div>
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#999;letter-spacing:1px;margin-bottom:6px;">Billed To</div>
+                <div style="font-size:15px;font-weight:700;">${e(ctx.customerName)}</div>
+                <div style="font-size:13px;color:#555;margin-top:2px;">${e(ctx.contact)}</div>
+            </div>
+            <div style="text-align:right;">
+                <div style="font-size:11px;color:#999;">Invoice Date: <span style="color:#1a1a1a;font-weight:600;">${ctx.dateIssued}</span></div>
+                <div style="font-size:11px;color:#999;margin-top:6px;">Status: <span style="color:${ctx.statusColor};font-weight:700;">${ctx.statusLabel}</span></div>
+            </div>
+        </div>` : `
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #65a30d;padding-bottom:14px;margin-bottom:24px;">
+            <div style="font-size:16px;font-weight:800;">HomeCourt <span style="color:#65a30d;">PickleHouse</span></div>
+            <div style="text-align:right;">
+                <div style="font-size:18px;font-weight:800;letter-spacing:2px;">INVOICE <span style="font-size:12px;font-weight:600;color:#666;letter-spacing:0;">(continued)</span></div>
+                <div style="font-size:12px;color:#666;margin-top:2px;">#${e(ctx.baseRef)} · ${e(ctx.customerName)}</div>
+            </div>
+        </div>`;
+
+    const table = lines.length ? `
+        <table style="width:100%;border-collapse:collapse;margin-bottom:24px;">
+            <thead>
+                <tr style="background:#f4f4f5;">
+                    <th style="text-align:left;${th}">Description</th>
+                    <th style="text-align:left;${th}">Date</th>
+                    <th style="text-align:left;${th}">Time</th>
+                    <th style="text-align:right;${th}">Amount</th>
+                </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+        </table>` : '';
+
+    const totals = isLast ? `
+        <div style="display:flex;justify-content:flex-end;margin-bottom:40px;">
+            <div style="width:260px;">
+                <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:#666;">
+                    <span>Court rental (${ctx.totalHours} hr${ctx.totalHours > 1 ? 's' : ''})</span><span>₱${ctx.hoursTotal.toFixed(2)}</span>
+                </div>
+                ${ctx.feeTotal > 0 ? `<div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:#666;"><span>Booking fee</span><span>₱${ctx.feeTotal.toFixed(2)}</span></div>` : ''}
+                <div style="display:flex;justify-content:space-between;padding:12px 0;margin-top:6px;border-top:2px solid #1a1a1a;font-size:16px;font-weight:800;">
+                    <span>Total Due</span><span>₱${ctx.grandTotal.toFixed(2)}</span>
+                </div>
+            </div>
+        </div>
+        <div style="border-top:1px solid #e4e4e7;padding-top:20px;">
+            <div style="font-size:11px;color:#999;">Payment Method: <span style="color:#1a1a1a;font-weight:600;">${e(ctx.paymentMethod)}</span></div>
+            <div style="font-size:12px;color:#999;margin-top:16px;">Thank you for choosing HomeCourt PickleHouse. See you on the court!</div>
+        </div>` : '';
+
+    const pager = pageCount > 1 ? `<div style="text-align:right;font-size:11px;color:#999;margin-top:16px;">Page ${pageNo} of ${pageCount}</div>` : '';
+
+    return `<div style="width:800px;padding:48px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">${header}${table}${totals}${pager}</div>`;
+}
+
 async function downloadInvoice(bookings) {
+    if (!bookings || bookings.length === 0) return;
+
+    try {
+        await loadPdfLibs();
+    } catch (err) {
+        alert('Could not load the PDF library. Check your internet connection and try again.');
+        return;
+    }
+
+    const ctx   = buildInvoiceContext(bookings);
+    const pages = paginateInvoiceLines(buildInvoiceLines(bookings));
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'in', format: 'letter', orientation: 'portrait' });
+
+    for (let i = 0; i < pages.length; i++) {
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = buildInvoicePageHtml(ctx, pages[i], i + 1, pages.length, i === pages.length - 1);
+        wrapper.style.position = 'fixed';
+        wrapper.style.top = '0';
+        wrapper.style.left = '-99999px';
+        document.body.appendChild(wrapper);
+
+        try {
+            const canvas = await html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+            const imgData = canvas.toDataURL('image/jpeg', 0.98);
+            let w = 7.5;
+            let h = (canvas.height * w) / canvas.width;
+            if (h > 10) { w = w * (10 / h); h = 10; } // never run off the page
+            if (i > 0) pdf.addPage();
+            pdf.addImage(imgData, 'JPEG', 0.5, 0.5, w, h);
+        } finally {
+            document.body.removeChild(wrapper);
+        }
+    }
+
+    pdf.save(`Invoice_${ctx.baseRef}.pdf`);
+}
+
+// Old single-page version (no longer used)
+async function downloadInvoiceOld(bookings) {
     if (!bookings || bookings.length === 0) return;
 
     try {
@@ -1583,6 +1811,30 @@ get calculatedRevenue() {
                     }
                     this.selectedIds = this.selectedIds.filter(id => this.bookings.some(b => b.id === id));
                     this.showFlash(failed ? (ok + ' deleted, ' + failed + ' failed.') : (ok + ' booking(s) deleted permanently.'), failed ? 'error' : 'success');
+                },
+
+                courtsLabel(group) {
+                    const names = [...new Set(group.bookings.map(b => b.court?.name || 'N/A'))]
+                        .sort((a, b) => (parseInt(a.replace(/\D/g, ''), 10) || 0) - (parseInt(b.replace(/\D/g, ''), 10) || 0));
+                    return names.length > 3 ? names.length + ' courts' : names.join(', ');
+                },
+
+                datesLabel(group) {
+                    const dates = [...new Set(group.bookings.map(b => b.booking_date))].sort();
+                    if (dates.length <= 1) return this.formatDate(dates[0]);
+                    return this.formatDate(dates[0]) + ' – ' + this.formatDate(dates[dates.length - 1]);
+                },
+
+                sortedSlots(booking) {
+                    const key = b => {
+                        const h = parseInt((b.start_time || '00').substring(0, 2), 10);
+                        return b.booking_date + '-' + String(b.court?.name || '').replace(/\D/g, '').padStart(3, '0') + '-' + String(h < 4 ? h + 24 : h).padStart(2, '0');
+                    };
+                    return [...this.getInvoiceGroup(booking)].sort((a, b) => key(a).localeCompare(key(b)));
+                },
+
+                bookingGroupTotal(booking) {
+                    return this.getInvoiceGroup(booking).reduce((sum, b) => sum + parseFloat(b.total_price || b.total_amount || 0) + parseFloat(b.booking_fee || 0), 0);
                 },
 
                 async deleteBookingAction(id) {
