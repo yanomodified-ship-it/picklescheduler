@@ -461,7 +461,242 @@
 @endphp
 {{-- Court layout: one row, swipeable on mobile --}}
 @php $swNo = fn ($c) => (int) preg_replace('/\D/', '', $c->name); @endphp
-<div class="hcs-wrap" id="hcsWrap">
+{{-- Court floor plan: Entrance 2x2 = Courts 1-4, Warehouse = Courts 5-7 --}}
+<style>
+    .hcp-wrap{margin-top:18px}
+    .hcp-wrap .hcp-box{width:auto;max-width:none;max-height:none;overflow:visible;border-radius:0;background:none;padding:0;box-shadow:none}
+    .hcp-wrap .hcp-grid{max-width:720px}
+    .hcp-box{position:relative}
+    .hcp-box::after{content:"";position:absolute;top:0;right:0;bottom:0;width:44px;background:linear-gradient(90deg,rgba(31,63,36,0),rgba(31,63,36,.96));pointer-events:none;transition:opacity .25s}
+    .hcp-wrap.is-end .hcp-box::after{opacity:0}
+    .hcp-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:2px 0 6px}
+    .hcp-scroll::-webkit-scrollbar{display:none}
+    .hcp-grid{display:grid;grid-template-columns:22px repeat(2,minmax(84px,1fr)) 26px repeat(3,minmax(72px,1fr));grid-template-rows:auto auto;gap:10px;width:100%;min-width:520px;max-width:820px;padding:8px;box-sizing:border-box}
+    .hcp-room{z-index:0;margin:-8px;border-radius:20px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+    .hcp-lab{display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#CFDDAE;white-space:nowrap}
+    .hcp-lab::before,.hcp-lab::after{content:"";flex:1;width:1px;margin:6px 0;background:rgba(207,221,174,.35)}
+    .hcp-card{position:relative;z-index:1;display:flex;flex-direction:column;padding:5px 5px 8px;border-radius:14px;background:#F6F8EE;box-shadow:0 6px 16px rgba(0,0,0,.14);transition:transform .2s,box-shadow .2s}
+    .hcp-card.is-open:hover{transform:translateY(-3px);box-shadow:0 10px 22px rgba(0,0,0,.2)}
+    .hcp-court{position:relative;overflow:hidden;border-radius:9px;background:#2F6B3A;aspect-ratio:2/1}
+    .hcp-card.is-tall .hcp-court{aspect-ratio:auto;flex:1;min-height:120px}
+    .hcp-court svg{position:absolute;inset:0;width:100%;height:100%}
+    .hcp-court svg *{fill:none;stroke:#fff;stroke-width:1.6;vector-effect:non-scaling-stroke}
+    .hcp-court svg .net{stroke-dasharray:4 4}
+    .hcp-card.is-open .hcp-court::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#E4F03A}
+    .hcp-card.is-closed .hcp-court{background:#A9B3A6}
+    .hcp-card.is-closed .hcp-court svg *{stroke:rgba(255,255,255,.75)}
+    .hcp-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 6px;padding:7px 3px 0}
+    .hcp-meta b{font-size:12px;font-weight:800;color:#1B2B1C;white-space:nowrap}
+    .hcp-card.is-closed .hcp-meta b{color:rgba(27,43,28,.5)}
+    .hcp-pill{padding:2px 8px;border-radius:9999px;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+    .hcp-card.is-open .hcp-pill{background:#E4F03A;color:#1B2B1C}
+    .hcp-card.is-closed .hcp-pill{background:#FDE2E2;color:#B91C1C}
+    .hcp-hint{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:12px;font-weight:700;color:#CFDDAE;transition:opacity .25s}
+    .hcp-hint span{display:inline-block;animation:hcpNudge 1.2s ease-in-out infinite}
+    .hcp-wrap.is-end .hcp-hint{opacity:0}
+    @keyframes hcpNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}
+    @media (min-width:768px){.hcp-hint{display:none}.hcp-box::after{display:none}}
+    @media (prefers-reduced-motion:reduce){.hcp-hint span{animation:none}}
+</style>
+@php
+    $fpNo  = fn ($c) => (int) preg_replace('/\D/', '', $c->name);
+    // court number => [grid column, grid row]
+    $fpPos = [
+        1 => ['2', '2'],
+        2 => ['2', '1'],
+        3 => ['3', '2'],
+        4 => ['3', '1'],
+        5 => ['5', '1 / span 2'],
+        6 => ['6', '1 / span 2'],
+        7 => ['7', '1 / span 2'],
+    ];
+@endphp
+@php
+    $sumCourts = $courts->filter(function ($c) {
+        $num = (int) preg_replace('/\D/', '', $c->name);
+        return $num >= 1 && $num <= 7;
+    });
+    $sumOpen = $sumCourts->where('status', 'active')->count();
+@endphp
+<div class="hfx-sum">Tap a court to select it</div>
+<style>
+    .hfx-sum{display:flex;align-items:center;gap:7px;margin-top:16px;font-size:12px;font-weight:700;color:#CFDDAE}
+    .hfx-sum i{width:8px;height:8px;border-radius:50%;background:#E4F03A;animation:fxPulse 2s infinite}
+    .hfx-sum b{color:#F6F8EE}
+    .hfx-sum span{opacity:.75}
+    .hfx-sum ~ .hfp{margin-top:8px}
+    .hfx-sum ~ .hcp-wrap{margin-top:10px}
+    @keyframes fxPulse{0%{box-shadow:0 0 0 0 rgba(228,240,58,.55)}70%{box-shadow:0 0 0 7px rgba(228,240,58,0)}100%{box-shadow:0 0 0 0 rgba(228,240,58,0)}}
+    @keyframes fxIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+    .hcp-card,.hfp-t{animation:fxIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 50ms)}
+    [data-fp-open="1"]{cursor:pointer}
+    [data-fp-open="0"]{cursor:not-allowed}
+    [data-fp-court]:focus-visible{outline:3px solid #E4F03A;outline-offset:2px}
+    .hcp-card.is-open.is-selected{transform:translateY(-3px);box-shadow:0 0 0 3px #E4F03A,0 12px 26px rgba(228,240,58,.28)}
+    .hcp-card.is-open.is-selected .hcp-pill{background:#1F3F24;color:#E4F03A;font-size:0}
+    .hcp-card.is-open.is-selected .hcp-pill::after{content:"✓ Selected";font-size:9px}
+    .hfp-t.is-open.is-selected{background:#EEF8B8;box-shadow:0 0 0 2px #E4F03A,0 6px 14px rgba(228,240,58,.3)}
+    .hfp-t.is-open.is-selected span{font-size:0}
+    .hfp-t.is-open.is-selected span::before{display:none}
+    .hfp-t.is-open.is-selected span::after{content:"✓ Picked";font-size:8px;color:#1F3F24}
+    @media (prefers-reduced-motion:reduce){.hcp-card,.hfp-t,.hfx-sum i{animation:none}}
+</style>
+<script>
+(function () {
+    function sel() { return document.getElementById('court_id'); }
+    function sync() {
+        var s = sel();
+        if (!s) return;
+        var cur = String(s.value || '');
+        document.querySelectorAll('[data-fp-court]').forEach(function (t) {
+            t.classList.toggle('is-selected', t.getAttribute('data-fp-court') === cur);
+        });
+    }
+    function pick(t) {
+        if (t.getAttribute('data-fp-open') !== '1') return;
+        var s = sel();
+        if (!s) return;
+        s.value = t.getAttribute('data-fp-court');
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        sync();
+        s.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    document.addEventListener('click', function (e) {
+        var t = e.target.closest('[data-fp-court]');
+        if (t) pick(t);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var t = e.target.closest && e.target.closest('[data-fp-court]');
+        if (t) { e.preventDefault(); pick(t); }
+    });
+    document.addEventListener('change', function (e) {
+        if (e.target && e.target.id === 'court_id') sync();
+    });
+    document.addEventListener('alpine:initialized', sync);
+    window.addEventListener('load', sync);
+    setInterval(sync, 500);
+})();
+</script>
+{{-- Compact court map: Entrance 2x2 = Courts 1-4, Warehouse = Courts 5-7 --}}
+<style>
+    .hfp{margin-top:14px;max-width:360px}
+    .hcp-desktop{display:none}
+    @media (min-width:768px){.hcp-desktop{display:block}.hfp{display:none}}
+    .hfp-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 8px repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto;gap:6px}
+    .hfp-cap{align-self:end;margin-bottom:3px;padding-left:2px;font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#CFDDAE;white-space:nowrap}
+    .hfp-room{z-index:0;margin:-5px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+    .hfp-t{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:40px;padding:3px 2px;border-radius:9px;background:#F6F8EE;box-shadow:0 3px 8px rgba(0,0,0,.16);line-height:1.1}
+    .hfp-t b{font-size:16px;font-weight:800;color:#1B2B1C}
+    .hfp-t span{margin-top:2px;font-size:8px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#2F7D3A}
+    .hfp-t.is-open span::before{content:"";display:inline-block;width:5px;height:5px;margin-right:3px;border-radius:50%;background:#2F7D3A;vertical-align:1px}
+    .hfp-t.is-closed{background:#C5CDC2;box-shadow:none}
+    .hfp-t.is-closed b{color:rgba(27,43,28,.45)}
+    .hfp-t.is-closed span{color:#B91C1C}
+    @media (min-width:768px){.hfp{max-width:400px}.hfp-t{min-height:46px}.hfp-t b{font-size:18px}.hfp-t span{font-size:9px}}
+</style>
+@php
+    $mpNo  = fn ($c) => (int) preg_replace('/\D/', '', $c->name);
+    // court number => [grid column, grid row]
+    $mpPos = [
+        1 => ['1', '3'],
+        2 => ['1', '2'],
+        3 => ['2', '3'],
+        4 => ['2', '2'],
+        5 => ['4', '2 / span 2'],
+        6 => ['5', '2 / span 2'],
+        7 => ['6', '2 / span 2'],
+    ];
+@endphp
+<div class="hfp" aria-label="Court layout">
+    <div class="hfp-map">
+        <span class="hfp-cap" style="grid-column:1 / 3;grid-row:1">Entrance</span>
+        <span class="hfp-cap" style="grid-column:4 / 7;grid-row:1">Warehouse</span>
+        <span class="hfp-room" aria-hidden="true" style="grid-column:1 / 3;grid-row:2 / 4"></span>
+        <span class="hfp-room" aria-hidden="true" style="grid-column:4 / 7;grid-row:2 / 4"></span>
+
+        @foreach ($courts as $c)
+            @php
+                $n = $mpNo($c);
+                $isClosed = $c->status !== 'active';
+            @endphp
+            @continue(! isset($mpPos[$n]))
+            <div class="hfp-t {{ $isClosed ? 'is-closed' : 'is-open' }}"
+                 style="grid-column:{{ $mpPos[$n][0] }};grid-row:{{ $mpPos[$n][1] }};--i:{{ $n }}"
+                 title="{{ $c->name }} — {{ $isClosed ? 'Closed' : 'Open' }}"
+                 data-fp-court="{{ $c->id }}" data-fp-open="{{ $isClosed ? 0 : 1 }}" role="button" tabindex="{{ $isClosed ? -1 : 0 }}" aria-label="{{ $c->name }} {{ $isClosed ? 'closed' : 'open' }}">
+                <b>{{ $n }}</b>
+                <span>{{ $isClosed ? 'Closed' : 'Open' }}</span>
+            </div>
+        @endforeach
+    </div>
+</div>
+
+<div class="hcp-wrap hcp-desktop" id="hcpWrap">
+    <div class="hcp-box">
+        <div class="hcp-scroll" id="hcpScroll">
+            <div class="hcp-grid" aria-label="Court floor plan">
+                <i class="hcp-room" style="grid-column:1 / 4;grid-row:1 / 3"></i>
+                <i class="hcp-room" style="grid-column:5 / 8;grid-row:1 / 3"></i>
+                <span class="hcp-lab" style="grid-column:1;grid-row:1 / 3">Entrance</span>
+                <span class="hcp-lab" style="grid-column:4;grid-row:1 / 3">Warehouse</span>
+
+                @foreach ($courts as $c)
+                    @php
+                        $n = $fpNo($c);
+                        $isClosed = $c->status !== 'active';
+                        $tall = $n >= 5;
+                    @endphp
+                    @continue(! isset($fpPos[$n]))
+                    <div class="hcp-card {{ $tall ? 'is-tall' : '' }} {{ $isClosed ? 'is-closed' : 'is-open' }}"
+                         style="grid-column:{{ $fpPos[$n][0] }};grid-row:{{ $fpPos[$n][1] }};--i:{{ $n }}"
+                         data-fp-court="{{ $c->id }}" data-fp-open="{{ $isClosed ? 0 : 1 }}" role="button" tabindex="{{ $isClosed ? -1 : 0 }}" aria-label="{{ $c->name }} {{ $isClosed ? 'closed' : 'open' }}">
+                        <div class="hcp-court">
+                            @if ($tall)
+                                <svg viewBox="0 0 50 100" preserveAspectRatio="none" aria-hidden="true">
+                                    <rect x="4" y="4" width="42" height="92"/>
+                                    <line x1="4" y1="34" x2="46" y2="34"/>
+                                    <line x1="4" y1="66" x2="46" y2="66"/>
+                                    <line x1="25" y1="4" x2="25" y2="34"/>
+                                    <line x1="25" y1="66" x2="25" y2="96"/>
+                                    <line class="net" x1="4" y1="50" x2="46" y2="50"/>
+                                </svg>
+                            @else
+                                <svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true">
+                                    <rect x="4" y="4" width="92" height="42"/>
+                                    <line x1="34" y1="4" x2="34" y2="46"/>
+                                    <line x1="66" y1="4" x2="66" y2="46"/>
+                                    <line x1="4" y1="25" x2="34" y2="25"/>
+                                    <line x1="66" y1="25" x2="96" y2="25"/>
+                                    <line class="net" x1="50" y1="4" x2="50" y2="46"/>
+                                </svg>
+                            @endif
+                        </div>
+                        <div class="hcp-meta">
+                            <b>{{ $c->name }}</b>
+                            <span class="hcp-pill">{{ $isClosed ? 'Closed' : 'Open' }}</span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+    <div class="hcp-hint">Swipe to see the warehouse <span>→</span></div>
+</div>
+<script>
+(function () {
+    var s = document.getElementById('hcpScroll'), w = document.getElementById('hcpWrap');
+    if (!s || !w) return;
+    function update() {
+        w.classList.toggle('is-end', s.scrollWidth <= s.clientWidth + 8 || s.scrollLeft + s.clientWidth >= s.scrollWidth - 8);
+    }
+    s.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+})();
+</script>
+
+<div class="hcs-wrap" id="hcsWrap" style="display:none">
     <div class="hcs-box">
         <div class="hcs-scroll" id="hcsScroll">
             <div class="hcs-grid" aria-label="Court layout">
