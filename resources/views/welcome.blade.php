@@ -609,7 +609,7 @@
             <div class="hcc-inner">
                 <div class="flex items-end justify-between gap-6" style="margin-bottom:18px;">
                     <div>
-                        <span class="hcc-eyebrow"><i></i>{{ $courts->count() }} indoor courts</span>
+                        <span class="hcc-eyebrow"><i></i>{{ ($allCourts ?? $courts)->count() }} indoor courts</span>
                         <h2 class="hc-display text-4xl font-extrabold sm:text-5xl" style="margin:14px 0 0;color:#F6F8EE;">Choose your court</h2>
                     </div>
 
@@ -623,7 +623,182 @@
                     </div>
                 </div>
 
-                <div class="hcc-track" x-ref="track" @scroll.passive="update()">
+                {{-- Court map: same layout as the booking page (Entrance 2x2 = Courts 1-4, Warehouse = Courts 5-7) --}}
+<style>
+    .hcc .hcc-arrow{display:none}
+    .hcc-hide{display:none!important}
+    .hmp-d{display:none}
+    .hmp-m{max-width:360px;margin-top:10px}
+    .hmp-info{margin:16px 0 0;font-size:13px;font-weight:700;color:#CFDDAE}
+    .hmp-card{display:none;padding:26px;border-radius:28px;background:rgba(246,248,238,.08);border:1px solid rgba(246,248,238,.16);backdrop-filter:blur(6px);color:#F6F8EE}
+    .hmp-card-t{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#E4F03A}
+    .hmp-facts{list-style:none;margin:14px 0 0;padding:0}
+    .hmp-facts li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(246,248,238,.12);font-size:14px}
+    .hmp-facts span{color:#CFDDAE}
+    .hmp-facts b{font-weight:800;text-align:right}
+    .hmp-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:16px 0 20px;font-size:12px;font-weight:700;color:#CFDDAE}
+    .hmp-legend i{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%}
+    .hmp-legend .o{background:#E4F03A}
+    .hmp-legend .f{background:#FCD34D}
+    .hmp-legend .c{background:#F5A3A3}
+    .hmp-cta{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:9999px;background:#E4F03A;padding:13px 16px;font-size:14px;font-weight:800;color:#1B2B1C;text-decoration:none;transition:background .2s,color .2s}
+    .hmp-cta:hover{background:#2F5D34;color:#fff}
+    .hmp-tip{margin:12px 0 0;text-align:center;font-size:12px;font-weight:600;color:#CFDDAE;opacity:.85}
+    @media (min-width:1024px){
+        .hmp-row{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:40px;align-items:center}
+        .hmp-card{display:block}
+        .hmp-info{display:none}
+    }
+    @media (min-width:768px){.hmp-d{display:block}.hmp-m{display:none}}
+    @keyframes hmIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+    .hmd-card,.hmm-t{animation:hmIn .45s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 50ms)}
+    @media (prefers-reduced-motion:reduce){.hmd-card,.hmm-t{animation:none}}
+
+    /* desktop: court cards */
+    .hmd-grid{display:grid;grid-template-columns:22px repeat(2,minmax(0,1fr)) 26px repeat(3,minmax(0,1fr));grid-template-rows:auto auto;gap:12px;width:100%;max-width:780px;padding:8px;box-sizing:border-box;margin-top:8px}
+    .hmd-room{z-index:0;margin:-8px;border-radius:22px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+    .hmd-lab{display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#CFDDAE;white-space:nowrap}
+    .hmd-lab::before,.hmd-lab::after{content:"";flex:1;width:1px;margin:6px 0;background:rgba(207,221,174,.35)}
+    .hmd-card{position:relative;z-index:1;display:flex;flex-direction:column;padding:6px 6px 9px;border-radius:16px;background:#F6F8EE;box-shadow:0 8px 20px rgba(0,0,0,.16);color:inherit;text-decoration:none;transition:transform .2s,box-shadow .2s}
+    a.hmd-card:hover{transform:translateY(-4px);box-shadow:0 14px 28px rgba(0,0,0,.24)}
+    a.hmd-card:focus-visible,a.hmm-t:focus-visible{outline:3px solid #E4F03A;outline-offset:2px}
+    .hmd-court{position:relative;overflow:hidden;border-radius:10px;background:#2F6B3A;aspect-ratio:2/1}
+    .hmd-card.is-tall .hmd-court{aspect-ratio:auto;flex:1;min-height:130px}
+    .hmd-court svg{position:absolute;inset:0;width:100%;height:100%}
+    .hmd-court svg *{fill:none;stroke:#fff;stroke-width:1.6;vector-effect:non-scaling-stroke}
+    .hmd-court svg .net{stroke-dasharray:4 4}
+    .hmd-card.is-open .hmd-court::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#E4F03A}
+    .hmd-card.is-closed .hmd-court{background:#A9B3A6}
+    .hmd-card.is-closed .hmd-court svg *{stroke:rgba(255,255,255,.75)}
+    .hmd-card.is-full .hmd-court{background:#6F8F73}
+    .hmd-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 6px;padding:8px 4px 0}
+    .hmd-meta b{font-size:13px;font-weight:800;color:#1B2B1C;white-space:nowrap}
+    .hmd-card.is-closed .hmd-meta b{color:rgba(27,43,28,.5)}
+    .hmd-pill{padding:2px 9px;border-radius:9999px;font-size:9.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:#E4F03A;color:#1B2B1C}
+    .hmd-card.is-closed .hmd-pill{background:#FDE2E2;color:#B91C1C}
+    .hmd-card.is-full .hmd-pill{background:#FEF3C7;color:#92400E}
+
+    /* phone: compact map */
+    .hmm-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 8px repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto;gap:6px}
+    .hmm-cap{align-self:end;margin-bottom:3px;padding-left:2px;font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#CFDDAE;white-space:nowrap}
+    .hmm-room{z-index:0;margin:-5px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+    .hmm-t{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:40px;padding:3px 2px;border-radius:9px;background:#F6F8EE;box-shadow:0 3px 8px rgba(0,0,0,.16);line-height:1.1;color:inherit;text-decoration:none}
+    .hmm-t b{font-size:16px;font-weight:800;color:#1B2B1C}
+    .hmm-t span{margin-top:2px;font-size:8px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#2F7D3A}
+    .hmm-t.is-open span::before{content:"";display:inline-block;width:5px;height:5px;margin-right:3px;border-radius:50%;background:#2F7D3A;vertical-align:1px}
+    .hmm-t.is-closed{background:#C5CDC2;box-shadow:none}
+    .hmm-t.is-closed b{color:rgba(27,43,28,.45)}
+    .hmm-t.is-closed span{color:#B91C1C}
+    .hmm-t.is-full span{color:#92400E}
+</style>
+@php
+    $planCourts = $allCourts ?? $courts;
+    $hpNo = fn ($c) => (int) preg_replace('/\D/', '', $c->name);
+    // court number => [grid column, grid row]
+    $hpPosD = [1 => ['2', '2'], 2 => ['2', '1'], 3 => ['3', '2'], 4 => ['3', '1'], 5 => ['5', '1 / span 2'], 6 => ['6', '1 / span 2'], 7 => ['7', '1 / span 2']];
+    $hpPosM = [1 => ['1', '3'], 2 => ['1', '2'], 3 => ['2', '3'], 4 => ['2', '2'], 5 => ['4', '2 / span 2'], 6 => ['5', '2 / span 2'], 7 => ['6', '2 / span 2']];
+@endphp
+
+{{-- Desktop: court cards --}}
+<div class="hmp-row">
+<div class="hmp-d">
+    <div class="hmd-grid" aria-label="Court layout">
+        <span class="hmd-room" aria-hidden="true" style="grid-column:1 / 4;grid-row:1 / 3"></span>
+        <span class="hmd-room" aria-hidden="true" style="grid-column:5 / 8;grid-row:1 / 3"></span>
+        <span class="hmd-lab" style="grid-column:1;grid-row:1 / 3">Entrance</span>
+        <span class="hmd-lab" style="grid-column:4;grid-row:1 / 3">Warehouse</span>
+
+        @foreach ($planCourts as $c)
+            @php
+                $n = $hpNo($c);
+                $state = $c->status !== 'active' ? 'closed' : ($c->is_fully_booked ? 'full' : 'open');
+                $tag = $state === 'closed' ? 'div' : 'a';
+                $tall = $n >= 5;
+            @endphp
+            @continue(! isset($hpPosD[$n]))
+            <{{ $tag }} @if ($tag === 'a') href="{{ route('booking.create', ['court_id' => $c->id]) }}" @endif
+                class="hmd-card {{ $tall ? 'is-tall' : '' }} is-{{ $state }}"
+                style="grid-column:{{ $hpPosD[$n][0] }};grid-row:{{ $hpPosD[$n][1] }};--i:{{ $n }}"
+                aria-label="{{ $c->name }} — {{ $state === 'open' ? 'open, book this court' : ($state === 'full' ? 'full today' : 'closed') }}">
+                <span class="hmd-court">
+                    @if ($tall)
+                        <svg viewBox="0 0 50 100" preserveAspectRatio="none" aria-hidden="true">
+                            <rect x="4" y="4" width="42" height="92"/>
+                            <line x1="4" y1="34" x2="46" y2="34"/>
+                            <line x1="4" y1="66" x2="46" y2="66"/>
+                            <line x1="25" y1="4" x2="25" y2="34"/>
+                            <line x1="25" y1="66" x2="25" y2="96"/>
+                            <line class="net" x1="4" y1="50" x2="46" y2="50"/>
+                        </svg>
+                    @else
+                        <svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true">
+                            <rect x="4" y="4" width="92" height="42"/>
+                            <line x1="34" y1="4" x2="34" y2="46"/>
+                            <line x1="66" y1="4" x2="66" y2="46"/>
+                            <line x1="4" y1="25" x2="34" y2="25"/>
+                            <line x1="66" y1="25" x2="96" y2="25"/>
+                            <line class="net" x1="50" y1="4" x2="50" y2="46"/>
+                        </svg>
+                    @endif
+                </span>
+                <span class="hmd-meta">
+                    <b>{{ $c->name }}</b>
+                    <span class="hmd-pill">{{ $state === 'open' ? 'Open' : ($state === 'full' ? 'Full today' : 'Closed') }}</span>
+                </span>
+            </{{ $tag }}>
+        @endforeach
+    </div>
+</div>
+
+    <aside class="hmp-card">
+        <div class="hmp-card-t">Plan your game</div>
+        <ul class="hmp-facts">
+            <li><span>Hours</span><b>{{ $pricing['open_label'] }} – {{ $pricing['close_label'] }}</b></li>
+            <li><span>Rate</span><b>{{ $pricing['range_label'] }} / hr</b></li>
+            <li><span>Booking fee</span><b>+ {{ $pricing['fee_label'] }} per booking</b></li>
+        </ul>
+        <div class="hmp-legend">
+            <span><i class="o"></i>Open</span>
+            <span><i class="f"></i>Full today</span>
+            <span><i class="c"></i>Closed</span>
+        </div>
+        <a href="{{ route('booking.create') }}" class="hmp-cta">
+            Book a court
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </a>
+        <p class="hmp-tip">Or tap a court on the map to book it</p>
+    </aside>
+</div>
+
+{{-- Phone: compact map --}}
+<div class="hmp-m" aria-label="Court layout">
+    <div class="hmm-map">
+        <span class="hmm-cap" style="grid-column:1 / 3;grid-row:1">Entrance</span>
+        <span class="hmm-cap" style="grid-column:4 / 7;grid-row:1">Warehouse</span>
+        <span class="hmm-room" aria-hidden="true" style="grid-column:1 / 3;grid-row:2 / 4"></span>
+        <span class="hmm-room" aria-hidden="true" style="grid-column:4 / 7;grid-row:2 / 4"></span>
+
+        @foreach ($planCourts as $c)
+            @php
+                $n = $hpNo($c);
+                $state = $c->status !== 'active' ? 'closed' : ($c->is_fully_booked ? 'full' : 'open');
+                $tag = $state === 'closed' ? 'div' : 'a';
+            @endphp
+            @continue(! isset($hpPosM[$n]))
+            <{{ $tag }} @if ($tag === 'a') href="{{ route('booking.create', ['court_id' => $c->id]) }}" @endif
+                class="hmm-t is-{{ $state }}"
+                style="grid-column:{{ $hpPosM[$n][0] }};grid-row:{{ $hpPosM[$n][1] }};--i:{{ $n }}"
+                aria-label="{{ $c->name }} — {{ $state === 'open' ? 'open, book this court' : ($state === 'full' ? 'full today' : 'closed') }}">
+                <b>{{ $n }}</b>
+                <span>{{ $state === 'open' ? 'Open' : ($state === 'full' ? 'Full' : 'Closed') }}</span>
+            </{{ $tag }}>
+        @endforeach
+    </div>
+</div>
+
+<p class="hmp-info">Open {{ $pricing['open_label'] }} – {{ $pricing['close_label'] }} · {{ $pricing['range_label'] }}/hr · Tap a court to book it</p>
+
+<div class="hcc-track hcc-hide" x-ref="track" @scroll.passive="update()">
                     @forelse ($courts as $court)
                         @php
                             $hoursText = null;
@@ -687,7 +862,7 @@
                 </div>
 
                 {{-- Dots --}}
-                <div x-show="pages > 1" class="flex items-center justify-center" style="gap:8px;margin-top:6px;">
+                <div x-show="pages > 1" class="hcc-hide flex items-center justify-center" style="gap:8px;margin-top:6px;">
                     <template x-for="i in pages" :key="i">
                         <button type="button" @click="goTo(i - 1)" :aria-label="'Go to position ' + i"
                                 :style="{ width: index === i - 1 ? '24px' : '8px', background: index === i - 1 ? '#E4F03A' : 'rgba(246,248,238,.3)' }"

@@ -45,7 +45,13 @@ class BookingController extends Controller
 
         $pricing = Pricing::data();
 
-        return view('welcome', compact('courts', 'openPlayTeasers', 'pricing'));
+        // Every court (including closed ones) for the court map
+        $allCourts = Court::with(['bookings' => function ($query) {
+            $query->whereDate('booking_date', today())
+                  ->where('booking_status', 'Confirmed');
+        }])->orderBy('id')->get();
+
+        return view('welcome', compact('courts', 'allCourts', 'openPlayTeasers', 'pricing'));
     }
 
     // Load the dedicated booking form page
@@ -85,9 +91,9 @@ class BookingController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'booking_date'      => 'required|date|after_or_equal:today',
+            'booking_date'      => 'nullable|date',
             'selections'        => 'required|array|min:1|max:80',
-            'selections.*'      => ['required', 'string', 'regex:/^\d+\|([01]\d|2[0-3]):00$/'],
+            'selections.*'      => ['required', 'string', 'regex:/^\d{4}-\d{2}-\d{2}\|\d+\|([01]\d|2[0-3]):00$/'],
             'name'              => 'required|string|max:100',
             'contact_number'    => ['required', 'string', 'max:20', 'regex:/^[0-9+\-\s]+$/'],
             'number_of_players' => 'required|integer|min:1|max:30',
@@ -107,8 +113,8 @@ class BookingController extends Controller
         $pairs = collect($validated['selections'])
             ->unique()
             ->map(function (string $s) {
-                [$courtId, $slot] = explode('|', $s, 2);
-                return ['court_id' => (int) $courtId, 'slot' => $slot];
+                [$date, $courtId, $slot] = explode('|', $s, 3);
+                return ['date' => $date, 'court_id' => (int) $courtId, 'slot' => $slot];
             })
             ->values();
 
@@ -118,6 +124,17 @@ class BookingController extends Controller
         foreach ($pairs as $pair) {
             $court = $courts->get($pair['court_id']);
             $slot  = $pair['slot'];
+
+            // Each selection has its own date: it must be real, not in the past, and not too far ahead
+            [$y, $m, $d] = array_map('intval', explode('-', $pair['date']));
+            if (! checkdate($m, $d, $y)) {
+                return back()->withErrors(['time_slot' => 'One of the selected dates is not valid. Please select your slots again.'])->withInput();
+            }
+            $pairDay = Carbon::createFromDate($y, $m, $d, config('app.timezone'))->startOfDay();
+            if ($pairDay->lt($now->copy()->startOfDay())) {
+                return back()->withErrors(['time_slot' => "{$pair['date']} has already passed. Please choose another date."])->withInput();
+            }
+            
 
             if (! $court) {
                 return back()->withErrors(['time_slot' => 'One of the selected courts does not exist.'])->withInput();
@@ -137,16 +154,16 @@ class BookingController extends Controller
             $compare  = $slotHour < $startHour ? $slotHour + 24 : $slotHour; // after-midnight slots belong to the same booking day
 
             if ($compare < $startHour || $compare > $endHour) {
-                return back()->withErrors(['time_slot' => "The {$slot} slot is outside {$court->name}'s operating hours."])->withInput();
+                return back()->withErrors(['time_slot' => "The {$slot} slot on {$pair['date']} is outside {$court->name}'s operating hours."])->withInput();
             }
 
             // Reject slots that have already ended (Philippine time)
-            $slotStart = Carbon::parse($validated['booking_date'] . ' ' . $slot, config('app.timezone'));
+            $slotStart = Carbon::parse($pair['date'] . ' ' . $slot, config('app.timezone'));
             if ($slotHour < $startHour) {
                 $slotStart->addDay();
             }
             if ($slotStart->copy()->addHour()->lte($now)) {
-                return back()->withErrors(['time_slot' => "The {$slot} slot has already passed. Please choose a later time."])->withInput();
+                return back()->withErrors(['time_slot' => "The {$slot} slot on {$pair['date']} has already passed. Please choose a later time."])->withInput();
             }
         }
 
@@ -154,7 +171,7 @@ class BookingController extends Controller
         $pairs = $pairs->sortBy(function ($p) use ($courts) {
             $start = (int) substr($courts[$p['court_id']]->operating_hours_start, 0, 2);
             $h = (int) substr($p['slot'], 0, 2);
-            return sprintf('%05d-%02d', $p['court_id'], $h < $start ? $h + 24 : $h);
+            return sprintf('%s-%05d-%02d', $p['date'], $p['court_id'], $h < $start ? $h + 24 : $h);
         })->values();
 
         // One payment reference can only be used for ONE active booking
@@ -184,9 +201,9 @@ class BookingController extends Controller
                 Court::whereIn('id', $courts->keys()->all())->orderBy('id')->lockForUpdate()->get();
 
                 foreach ($pairs as $pair) {
-                    if (Booking::hasOverlap($pair['court_id'], $validated['booking_date'], $pair['slot'], $this->slotEnd($pair['slot']))) {
+                    if (Booking::hasOverlap($pair['court_id'], $pair['date'], $pair['slot'], $this->slotEnd($pair['slot']))) {
                         $name = $courts[$pair['court_id']]->name;
-                        throw new \RuntimeException("The {$pair['slot']} slot on {$name} is already booked. Please choose another time or court.");
+                        throw new \RuntimeException("The {$pair['slot']} slot on {$name} ({$pair['date']}) is already booked. Please choose another time, court or day.");
                     }
                 }
 
@@ -198,7 +215,7 @@ class BookingController extends Controller
                         'customer_id'       => $customer->id,
                         'customer_name'     => $validated['name'],
                         'court_id'          => $pair['court_id'],
-                        'booking_date'      => $validated['booking_date'],
+                        'booking_date'      => $pair['date'],
                         'start_time'        => $pair['slot'],
                         'end_time'          => $this->slotEnd($pair['slot']),
                         'number_of_players' => $validated['number_of_players'] ?? 2,
@@ -253,7 +270,7 @@ class BookingController extends Controller
                 $q->where('booking_reference', $booking_reference)
                   ->orWhere('booking_reference', 'LIKE', $booking_reference . '-%');
             })
-            ->orderBy('court_id')
+            ->orderBy('booking_date')->orderBy('court_id')
             ->orderByRaw("CASE WHEN start_time < '04:00:00' THEN 1 ELSE 0 END, start_time")
             ->get();
 

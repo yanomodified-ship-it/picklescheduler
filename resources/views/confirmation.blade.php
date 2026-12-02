@@ -445,13 +445,18 @@
                             </div>
                             <div>
                                 <dt>Date</dt>
-                                <dd>{{ \Carbon\Carbon::parse($booking->booking_date)->format('M d, Y') }}</dd>
+                                <dd>
+                                    @php
+                                        $slotDates = ($bookings ?? collect([$booking]))->pluck('booking_date')->map(fn ($d) => \Carbon\Carbon::parse($d)->format('M d, Y'))->unique()->values();
+                                    @endphp
+                                    {{ $slotDates->count() > 1 ? $slotDates->count() . ' days: ' . $slotDates->implode(', ') : $slotDates->first() }}
+                                </dd>
                             </div>
                             <div style="grid-column:1 / -1;">
                                 <dt>Time slot{{ (isset($bookings) && $bookings->count() > 1) ? 's' : '' }}</dt>
                                 <dd style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
                                     @forelse (($bookings ?? collect([$booking])) as $slotBooking)
-                                        <span class="hcq-slotchip">@if (($bookings ?? collect())->pluck('court_id')->unique()->count() > 1){{ $slotBooking->court->name ?? '' }} · @endif
+                                        <span class="hcq-slotchip">@if (($bookings ?? collect())->pluck('booking_date')->unique()->count() > 1){{ \Carbon\Carbon::parse($slotBooking->booking_date)->format('M j') }} · @endif @if (($bookings ?? collect())->pluck('court_id')->unique()->count() > 1){{ $slotBooking->court->name ?? '' }} · @endif
                                             {{ \Carbon\Carbon::parse($slotBooking->start_time)->format('g:i A') }} - {{ substr($slotBooking->end_time, 0, 5) === '23:59' ? '12:00 AM' : \Carbon\Carbon::parse($slotBooking->end_time)->format('g:i A') }}
                                         </span>
                                     @empty

@@ -173,7 +173,7 @@
     {{-- Flash / Validation Messages --}}
     @if ($errors->any())
         <div class="mx-auto w-full max-w-7xl px-6 pt-6">
-            <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700" role="alert">
+            <div id="hcw-errors" class="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700" role="alert">
                 <div class="font-bold">Please correct the following:</div>
                 <ul class="mt-2 list-inside list-disc text-sm">
                     @foreach ($errors->all() as $error)
@@ -182,6 +182,14 @@
                 </ul>
             </div>
         </div>
+    @endif
+
+    @if ($errors->any())
+        <script>document.addEventListener('DOMContentLoaded', function () { var e = document.getElementById('hcw-errors'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); });</script>
+    @endif
+
+    @if ($errors->any())
+        
     @endif
 
     @if (session('success'))
@@ -891,8 +899,8 @@
 
                                 <div class="grid gap-5 sm:grid-cols-2">
                                     <div>
-                                        <label for="booking_date" class="mb-2 block text-sm font-semibold text-[#1B2B1C]">Booking Date</label>
-                                        <input id="booking_date" name="booking_date" type="date" min="{{ now()->format('Y-m-d') }}" value="{{ old('booking_date', now()->format('Y-m-d')) }}" required x-model="bookingDate" @change="selections = {}" class="w-full rounded-xl border border-[#1B2B1C]/20 bg-[#F6F8EE] px-4 py-3 text-[#1B2B1C] outline-none transition focus:border-[#2F5D34] focus:bg-white focus:ring-2 focus:ring-[#2F5D34]/20">
+                                        <label for="booking_date" class="mb-2 block text-sm font-semibold text-[#1B2B1C]">Booking Date <span class="font-normal text-[#1B2B1C]/60">· add more days anytime</span></label>
+                                        <input id="booking_date" name="booking_date" type="date" min="{{ now()->format('Y-m-d') }}"type="date" min="{{ now()->format('Y-m-d') }}" value="{{ old('booking_date', now()->format('Y-m-d')) }}" required x-model="bookingDate" class="w-full rounded-xl border border-[#1B2B1C]/20 bg-[#F6F8EE] px-4 py-3 text-[#1B2B1C] outline-none transition focus:border-[#2F5D34] focus:bg-white focus:ring-2 focus:ring-[#2F5D34]/20">
                                     </div>
                                     <div>
                                         <label for="court_id" class="mb-2 block text-sm font-semibold text-[#1B2B1C]">Court(s)</label>
@@ -924,7 +932,7 @@
                                 <div x-show="courtId && bookingDate" class="mt-6 border-t border-[#1B2B1C]/10 pt-6">
                                     <div class="mb-3 flex items-center justify-between">
                                         <p class="text-sm font-semibold text-[#1B2B1C]">
-                                            Court availability for <span x-text="formattedDate" class="text-[#2F5D34]"></span>
+                                            Court availability for <span x-text="viewedDateLabel" class="text-[#2F5D34]"></span>
                                         </p>
                                         <template x-if="totalSelected > 0">
                                             <button type="button" @click="selections = {}" class="text-xs font-semibold text-[#1B2B1C]/70 underline hover:text-[#2F5D34]">
@@ -970,7 +978,7 @@
 <style>.hcw-sel{margin-top:18px;border-radius:20px;border:2px solid rgba(27,43,28,.1);background:#F6F8EE;padding:14px 16px}.hcw-sel-t{margin:0 0 8px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:rgba(27,43,28,.6)}.hcw-sel-r{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid rgba(27,43,28,.08)}.hcw-sel-r:first-of-type{border-top:0}.hcw-sel-c{flex:none;cursor:pointer;border:0;background:#1F3F24;color:#E4F03A;border-radius:9999px;padding:5px 12px;font-size:12px;font-weight:800}.hcw-sel-s{flex:1;font-size:13px;font-weight:700;line-height:1.5;color:#1B2B1C}.hcw-sel-x{flex:none;cursor:pointer;border:0;background:transparent;font-size:22px;line-height:1;font-weight:800;color:#B91C1C}.hcw-sel-n{margin:8px 0 0;font-size:12px;color:rgba(27,43,28,.65)}</style>
 <p class="hcw-sel-t">Your selection</p>
 <template x-for="c in selectedCourts" :key="c.id">
-<div class="hcw-sel-r"><button type="button" class="hcw-sel-c" @click="courtId = String(c.id)" x-text="c.label"></button><span class="hcw-sel-s" x-text="c.slotsLabel"></span><button type="button" class="hcw-sel-x" @click="clearCourt(c.id)" aria-label="Remove this court">&times;</button></div>
+<div class="hcw-sel-r"><button type="button" class="hcw-sel-c" @click="bookingDate = c.date; courtId = String(c.courtId)" x-text="c.label"></button><span class="hcw-sel-s" x-text="c.slotsLabel"></span><button type="button" class="hcw-sel-x" @click="clearCourt(c.id)" aria-label="Remove this court">&times;</button></div>
 </template>
 <p class="hcw-sel-n">One booking fee covers everything you select here.</p>
 </div>
@@ -1479,8 +1487,8 @@
         @php
             $__oldSel = collect((array) old('selections', []))
                 ->filter(fn ($s) => is_string($s) && str_contains($s, '|'))
-                ->groupBy(fn ($s) => explode('|', $s, 2)[0])
-                ->map(fn ($g) => $g->map(fn ($s) => explode('|', $s, 2)[1])->values()->all())
+                ->groupBy(fn ($s) => implode('|', array_slice(explode('|', $s, 3), 0, 2)))
+                ->map(fn ($g) => $g->map(fn ($s) => explode('|', $s, 3)[2] ?? '')->filter()->values()->all())
                 ->all();
         @endphp
         function bookingForm(courtsData) {
@@ -1491,24 +1499,27 @@
                 selections: @js((object) $__oldSel),
 
                 // Slots of the court currently being viewed (the grid reads and writes this)
-                get selectedSlots() { return this.selections[this.courtId] || []; },
-                set selectedSlots(v) { if (!this.courtId) return; this.selections = { ...this.selections, [this.courtId]: v }; },
+                get selKey() { return this.bookingDate + '|' + this.courtId; },
+                get selectedSlots() { return this.selections[this.selKey] || []; },
+                set selectedSlots(v) { if (!this.courtId) return; this.selections = { ...this.selections, [this.selKey]: v }; },
 
                 // Everything chosen across ALL courts, sorted by court then time
                 get selectionList() {
                     const order = s => { const h = parseInt(s.split(':')[0], 10); return h < this.pricing.open_hour ? h + 24 : h; };
                     const out = [];
-                    Object.keys(this.selections).map(Number).sort((a, c) => a - c).forEach(cid => {
-                        [...(this.selections[cid] || [])].sort((a, c) => order(a) - order(c)).forEach(slot => out.push({ courtId: cid, slot, key: cid + '|' + slot }));
+                    Object.keys(this.selections).sort((a, c) => { const [da, ca] = a.split('|'), [dc, cc] = c.split('|'); return da.localeCompare(dc) || (Number(ca) - Number(cc)); }).forEach(k => { const [date, cid] = k.split('|');
+                        [...(this.selections[k] || [])].sort((a, c) => order(a) - order(c)).forEach(slot => out.push({ date, courtId: Number(cid), slot, key: date + '|' + cid + '|' + slot }));
                     });
                     return out;
                 },
                 get totalSelected() { return this.selectionList.length; },
                 courtLabel(id) { const c = this.courts.find(x => String(x.id) === String(id)); return c ? c.name : 'Court ' + id; },
+                shortDate(d) { const dt = new Date(d + 'T00:00:00'); return Number.isNaN(dt.getTime()) ? d : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(dt); },
+                formatLongDate(d) { const dt = new Date(d + 'T00:00:00'); return Number.isNaN(dt.getTime()) ? d : new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' }).format(dt); },
                 get selectedCourts() {
                     const by = {};
-                    this.selectionList.forEach(it => { (by[it.courtId] = by[it.courtId] || []).push(it.slot); });
-                    return Object.keys(by).map(id => ({ id: Number(id), label: this.courtLabel(id), slots: by[id], slotsLabel: by[id].map(s => this.getSlotRangeLabel(s)).join(', ') }));
+                    this.selectionList.forEach(it => { const k = it.date + '|' + it.courtId; (by[k] = by[k] || []).push(it.slot); });
+                    return Object.keys(by).map(k => { const [date, cid] = k.split('|'); return { id: k, courtId: Number(cid), date, label: this.courtLabel(cid) + ' · ' + this.shortDate(date), slots: by[k], slotsLabel: by[k].map(s => this.getSlotRangeLabel(s)).join(', ') }; });
                 },
                 clearCourt(id) { const next = { ...this.selections }; delete next[id]; this.selections = next; },
                 customerName: @js(old('name', '')),
@@ -1620,7 +1631,7 @@
 
                 get courtName() {
                     if (this.selectedCourts.length === 0) return 'Not selected';
-                    return this.selectedCourts.map(c => c.label).join(', ');
+                    return [...new Set(this.selectedCourts.map(c => this.courtLabel(c.courtId)))].join(', ');
                 },
 
                 get hourlyRate() {
@@ -1633,12 +1644,22 @@
                 get durationLabel() {
                     const hours = this.totalSelected;
                     if (!hours) return 'Not selected';
-                    const courts = this.selectedCourts.length;
+                    const courts = new Set(this.selectedCourts.map(c => c.courtId)).size;
+                    const days = new Set(this.selectedCourts.map(c => c.date)).size;
+                    if (days > 1 && courts > 1) return `${hours} hours · ${courts} courts · ${days} days`;
+                    if (days > 1) return `${hours} hours over ${days} days`;
                     if (courts > 1) return `${hours} hours across ${courts} courts`;
                     return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
                 },
 
                 get formattedDate() {
+                    const dates = [...new Set(this.selectionList.map(it => it.date))];
+                    if (dates.length === 0) return this.viewedDateLabel;
+                    if (dates.length === 1) return this.formatLongDate(dates[0]);
+                    return dates.length + ' days: ' + dates.map(d => this.shortDate(d)).join(', ');
+                },
+
+                get viewedDateLabel() {
                     if (!this.bookingDate) return 'Not selected';
                     const date = new Date(`${this.bookingDate}T00:00:00`);
                     return Number.isNaN(date.getTime()) ? 'Not selected' : new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
