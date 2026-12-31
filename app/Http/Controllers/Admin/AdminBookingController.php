@@ -25,7 +25,18 @@ class AdminBookingController extends Controller
         $cancelledCount     = Booking::whereIn('booking_status', ['Cancelled', 'Rejected'])->count();
         $totalRevenue       = Booking::where('payment_status', 'Verified')->sum('total_price');
 
-        $bookings = Booking::with(['customer', 'court'])
+        // Send only the fields the dashboard uses, to stay under Vercel's 4.5 MB response limit
+        $bookings = Booking::select([
+                'id', 'booking_reference', 'customer_id', 'customer_name', 'court_id',
+                'booking_date', 'start_time', 'end_time', 'number_of_players',
+                'total_price', 'total_amount', 'booking_fee', 'booking_status',
+                'payment_status', 'payment_method', 'payment_reference',
+                'rejection_reason', 'created_at',
+            ])
+            ->with([
+                'customer:id,full_name,contact_number',
+                'court:id,name,operating_hours_start,operating_hours_end',
+            ])
             ->orderBy('created_at', 'desc')
             ->get();
 

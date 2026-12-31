@@ -22,9 +22,11 @@
             #printable-receipt { position: absolute; left: 0; top: 0; width: 100%; }
         }
     </style>
+    <script type="application/json" id="bookings-data">{!! json_encode($bookings, JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
+    <script type="application/json" id="courts-data">{!! json_encode($courts, JSON_HEX_TAG) !!}</script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased flex flex-col"
-      x-data="adminDashboard({{ json_encode($bookings->load(['customer', 'court'])) }}, {{ json_encode($courts) }})">
+      x-data="adminDashboard(JSON.parse(document.getElementById('bookings-data').textContent), JSON.parse(document.getElementById('courts-data').textContent))">
 
     <!-- AJAX FLASH TOAST -->
     <div x-show="flashMessage" x-cloak x-transition
