@@ -324,7 +324,7 @@
                         <template x-if="filteredHistory.length === 0">
                             <tr><td colspan="10" class="p-8 text-center text-slate-500">No bookings found.</td></tr>
                         </template>
-                        <template x-for="b in filteredHistory" :key="b.id">
+                        <template x-for="b in filteredHistory.slice(0, historyLimit)" :key="b.id">
                             <tr class="hover:bg-slate-800/40 transition" :class="isSelected(b.id) ? 'bg-lime-400/5' : ''">
                                 <td class="p-4 w-10"><input type="checkbox" class="w-4 h-4 cursor-pointer accent-lime-400" :checked="isSelected(b.id)" @change="toggleSelect(b.id)"></td>
                                 <td class="p-4 font-extrabold text-lime-400" x-text="b.booking_reference"></td>
@@ -347,6 +347,10 @@
                         </template>
                     </tbody>
                 </table>
+                <div x-show="filteredHistory.length > historyLimit" class="p-4 text-center">
+                    <button type="button" @click="historyLimit += 50" class="px-4 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700"
+                            x-text="'Show 50 more (' + (filteredHistory.length - historyLimit) + ' left)'"></button>
+                </div>
             </div>
         </div>
 
@@ -1556,6 +1560,11 @@ function getCsrfToken() {
                 showWalkInModal: false,
                 showDeleteAllModal: false,
                 selectedIds: [],
+                historyLimit: 50, // rows drawn in the history table
+                init() {
+                    ['historyFilterDate', 'historyFilterCourt', 'historySearchQuery']
+                        .forEach(f => this.$watch(f, () => this.historyLimit = 50));
+                },
                 deleteAllConfirmText: '',
                 walkInSlot: null, walkInSlots: [], pricing: @js($pricing),
 
@@ -1796,11 +1805,11 @@ get calculatedRevenue() {
                 },
 
                 get allVisibleSelected() {
-                    return this.filteredHistory.length > 0 && this.filteredHistory.every(b => this.selectedIds.includes(b.id));
+                    return this.filteredHistory.slice(0, this.historyLimit).length > 0 && this.filteredHistory.slice(0, this.historyLimit).every(b => this.selectedIds.includes(b.id));
                 },
 
                 toggleSelectAll() {
-                    const ids = this.filteredHistory.map(b => b.id);
+                    const ids = this.filteredHistory.slice(0, this.historyLimit).map(b => b.id);
                     this.selectedIds = this.allVisibleSelected
                         ? this.selectedIds.filter(id => !ids.includes(id))
                         : [...new Set([...this.selectedIds, ...ids])];
