@@ -1447,7 +1447,11 @@ async function downloadInvoice(bookings) {
         document.body.appendChild(wrapper);
 
         try {
-            const canvas = await html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+            const canvas = await html2canvas(wrapper, {
+                scale: 2, useCORS: true, backgroundColor: '#ffffff',
+                // Skip the rest of the dashboard: copying thousands of rows made this slow
+                ignoreElements: el => el.parentElement === document.body && el !== wrapper && el.tagName !== 'STYLE' && el.tagName !== 'LINK'
+            });
             const imgData = canvas.toDataURL('image/jpeg', 0.98);
             let w = 7.5;
             let h = (canvas.height * w) / canvas.width;
